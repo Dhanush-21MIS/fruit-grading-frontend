@@ -14,10 +14,6 @@ function ModelResults({ predictions }) {
           <h3>
             How the models predicted
           </h3>
-
-          <p>
-            Each model analyzes the same image independently.
-          </p>
         </div>
 
       </div>

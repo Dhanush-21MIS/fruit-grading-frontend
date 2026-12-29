@@ -1,11 +1,44 @@
 import { useRef, useState } from "react";
 import axios from "axios";
 
+const SAMPLE_IMAGES = [
+  { name: "Apple", src: "/samples/apple.jpg" },
+  { name: "Banana", src: "/samples/banana.jpg" },
+  { name: "Mango", src: "/samples/mango.jpg" },
+  { name: "Orange", src: "/samples/orange.jpg" },
+];
+
+function createThumbnail(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 96;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        const scale = Math.max(size / img.width, size / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      };
+      img.onerror = () => resolve(null);
+      img.src = reader.result;
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+
 function ImageUpload({ onPrediction, onLoading }) {
   const [image, setImage] = useState(null);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
   const [isPredicting, setIsPredicting] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   const fileInputRef = useRef(null);
 
@@ -15,9 +48,7 @@ function ImageUpload({ onPrediction, onLoading }) {
     import.meta.env.VITE_API_URL ||
     "http://localhost:8000";
 
-  const handleFileChange = (event) => {
-    const file = event.target.files?.[0];
-
+  const validateAndSetFile = (file) => {
     if (!file) return;
 
     // Validate image type
@@ -46,8 +77,42 @@ function ImageUpload({ onPrediction, onLoading }) {
     onPrediction(null);
   };
 
-  const handlePredict = async () => {
-    if (!image) {
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0];
+    validateAndSetFile(file);
+  };
+
+  const handleDragOver = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isPredicting && !isDragging) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragLeave = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragging(false);
+
+    if (isPredicting) return;
+
+    const file = event.dataTransfer?.files?.[0];
+    validateAndSetFile(file);
+  };
+
+  const handlePredict = async (fileOverride) => {
+    const targetFile = fileOverride || image;
+
+    if (!targetFile) {
       setError("Please select an image first.");
       return;
     }
@@ -61,11 +126,10 @@ function ImageUpload({ onPrediction, onLoading }) {
     const formData = new FormData();
 
     // FastAPI expects the field name "file"
-    formData.append("file", image);
+    formData.append("file", targetFile);
 
     try {
-      console.log("Sending image to backend...");
-      console.log("Backend URL:", `${API_URL}/predict`);
+      const thumbnailPromise = createThumbnail(targetFile);
 
       const response = await axios.post(
         `${API_URL}/predict`,
@@ -81,15 +145,14 @@ function ImageUpload({ onPrediction, onLoading }) {
         }
       );
 
-      console.log("Prediction response:", response.data);
-
       if (!response.data) {
         throw new Error(
           "Backend returned an empty response."
         );
       }
 
-      onPrediction(response.data);
+      const thumbnail = await thumbnailPromise;
+      onPrediction(response.data, thumbnail);
 
     } catch (err) {
       console.error("Prediction error:", err);
@@ -103,14 +166,14 @@ function ImageUpload({ onPrediction, onLoading }) {
           `Prediction failed. Server returned ${err.response.status}.`
         );
 
-      } else if (err.request) {
-        setError(
-          "No response received from the backend. Please check the backend and try again."
-        );
-
       } else if (err.code === "ECONNABORTED") {
         setError(
           "Prediction is taking too long. Please try again."
+        );
+
+      } else if (err.request) {
+        setError(
+          "No response received from the backend. Please check the backend and try again."
         );
 
       } else {
@@ -143,6 +206,26 @@ function ImageUpload({ onPrediction, onLoading }) {
     }
   };
 
+  const handleSampleSelect = async (sample) => {
+    if (isPredicting) return;
+
+    try {
+      setError("");
+      const res = await fetch(sample.src);
+      if (!res.ok) throw new Error("Unable to load sample image.");
+      const blob = await res.blob();
+      const file = new File(
+        [blob],
+        `${sample.name.toLowerCase()}.jpg`,
+        { type: blob.type || "image/jpeg" }
+      );
+      validateAndSetFile(file);
+      await handlePredict(file);
+    } catch (err) {
+      setError(err.message || "Unable to load sample image.");
+    }
+  };
+
   const openFileSelector = () => {
     if (!isPredicting) {
       fileInputRef.current?.click();
@@ -159,8 +242,11 @@ function ImageUpload({ onPrediction, onLoading }) {
       <div
         className={`upload-box ${
           preview ? "has-preview" : ""
-        }`}
+        } ${isDragging ? "dragging" : ""}`}
         onClick={openFileSelector}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
 
         {preview ? (
@@ -256,6 +342,29 @@ function ImageUpload({ onPrediction, onLoading }) {
 
         </div>
       )}
+
+      {/* ================================
+          ONE-CLICK SAMPLE IMAGES
+      ================================= */}
+
+      <div className="sample-strip">
+        <span className="sample-strip-label">Or try a sample</span>
+        <div className="sample-list">
+          {SAMPLE_IMAGES.map((sample) => (
+            <button
+              type="button"
+              key={sample.name}
+              className="sample-item"
+              onClick={() => handleSampleSelect(sample)}
+              disabled={isPredicting}
+              title={`Test with ${sample.name}`}
+            >
+              <img src={sample.src} alt={sample.name} />
+              <span>{sample.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
     </div>
   );

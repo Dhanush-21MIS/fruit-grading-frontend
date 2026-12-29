@@ -1,27 +1,26 @@
-# Fruit Grading System — Frontend
+# FruitGrade Frontend
 
-React + Vite frontend for the Fruit Grading System using Deep Learning.
+React + Vite web interface for the Fruit Grading deep learning API.
 
 ## Features
 
-- Fruit image upload and preview
-- Fruit classification
-- Quality grading: Good / Bad / Mixed
-- Unknown Fruit detection
-- Confidence scores
-- EfficientNet, ConvNeXt and Swin model results
-- Responsive UI
+- Drag-and-drop or click-to-upload fruit image input (JPG, JPEG, PNG, up to 10 MB)
+- Live backend health status indicator (`GET /health`)
+- Ensemble fruit classification, quality grading, and per-model breakdown
+- Displays all 8 supported fruits (Apple, Banana, Grape, Guava, Lime, Mango, Orange, Pomegranate)
 
-## Tech Stack
-
-- React.js
-- Vite
-- JavaScript
-- Axios
-- CSS
-
-## Run Locally
+## Local Setup
 
 ```bash
 npm install
 npm run dev
+```
+
+Set `VITE_API_URL` in `.env` to point to the backend (defaults to `http://localhost:8000` when unset).
+
+## Scripts
+
+- `npm run dev` — Start Vite dev server
+- `npm run build` — Production build
+- `npm run lint` — Run ESLint
+- `npm run preview` — Preview the production build
